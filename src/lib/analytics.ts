@@ -29,6 +29,19 @@ export async function recordProductView(productSlug: string) {
   }
 }
 
+export async function recordProductClick(productSlug: string) {
+  const visitorHash = getVisitorHash();
+  if (!visitorHash) return;
+  try {
+    await restRequest<void>("rpc/siggil_record_product_click", {
+      method: "POST",
+      body: JSON.stringify({ p_product_slug: productSlug, p_visitor_hash: visitorHash }),
+    });
+  } catch {
+    // Analytics must never interrupt shopping when Supabase is unreachable.
+  }
+}
+
 export async function recordSiteVisit(path: string) {
   const safePath = path.startsWith("/") ? path.slice(0, 160) : `/${path}`.slice(0, 160);
   try {
