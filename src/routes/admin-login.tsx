@@ -9,6 +9,7 @@ import {
   restRequest,
   signIn,
   signUp,
+  takeAuthCallbackError,
 } from "../lib/supabase";
 import logo from "../assets/logo.webp";
 
@@ -19,7 +20,7 @@ export function AdminLogin({ onAuthenticated }: { onAuthenticated: () => void })
   const [passwordAgain, setPasswordAgain] = useState("");
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(takeAuthCallbackError);
   const [notice, setNotice] = useState("");
 
   async function completeAuthentication() {
