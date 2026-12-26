@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
-import { ArrowRight, MagnifyingGlass } from "@phosphor-icons/react";
+import { ArrowRight, EnvelopeSimple, MagnifyingGlass } from "@phosphor-icons/react";
 import { Button, Sheet, Skeleton, price } from "../components/ui";
 import { useLocale } from "../i18n";
 import type { AdminOrder, OrderStatus } from "./order-data";
 import { allowedNextStatuses } from "./order-data";
 import { ShippingPanel } from "./shipping-panel";
+import { invokeFunction } from "../lib/supabase";
 
 type Props = {
   orders: AdminOrder[];
@@ -84,6 +85,7 @@ export function OrderManagementPage({
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const [selected, setSelected] = useState<AdminOrder | null>(null);
+  const [receiptSendingId, setReceiptSendingId] = useState("");
   const visible = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase(locale);
     return orders.filter((order) => {
@@ -94,6 +96,17 @@ export function OrderManagementPage({
     });
   }, [deliveriesOnly, locale, orders, query, status]);
   const selectedOrder = selected ? orders.find((order) => order.id === selected.id) || selected : null;
+  async function resendReceipt(order: AdminOrder) {
+    setReceiptSendingId(order.id);
+    try {
+      await invokeFunction<{ status: string }>("dispatch-order-email", { orderId: order.id });
+      notify(locale === "fr" ? "Reçu envoyé par e-mail." : "Recibo enviado por email.");
+    } catch (cause) {
+      notify(cause instanceof Error ? cause.message : (locale === "fr" ? "Envoi du reçu impossible." : "No se pudo enviar el recibo."));
+    } finally {
+      setReceiptSendingId("");
+    }
+  }
 
   const title = deliveriesOnly ? t("deliveries") : t("adminOrderTitle");
   return (
@@ -173,10 +186,12 @@ export function OrderManagementPage({
             <section className="rounded-2xl bg-mist p-4 text-sm">
               <h3 className="font-medium">{t("customerName")}</h3>
               <p className="mt-2">{selectedOrder.buyerName}</p>
+              {selectedOrder.buyerEmail && <a className="mt-1 block underline" href={`mailto:${selectedOrder.buyerEmail}`}>{selectedOrder.buyerEmail}</a>}
               <a className="mt-1 inline-block underline" href={`tel:${selectedOrder.buyerPhone}`}>{selectedOrder.buyerPhone}</a>
               <h3 className="mt-4 font-medium">{t("address")}</h3>
               <p className="mt-2">{Object.values(selectedOrder.address).filter((value) => typeof value === "string" || typeof value === "number").join(", ") || "—"}</p>
             </section>
+            {canManage && selectedOrder.buyerEmail && !selectedOrder.isDemo && ["paid", "preparing", "packed", "in_transit", "arrived", "delivered", "review"].includes(selectedOrder.status) && <Button type="button" variant="outline" className="w-full" disabled={receiptSendingId === selectedOrder.id} onClick={() => void resendReceipt(selectedOrder)}><EnvelopeSimple size={18} />{receiptSendingId === selectedOrder.id ? (locale === "fr" ? "Envoi en cours…" : "Enviando…") : (locale === "fr" ? "Renvoyer le reçu par e-mail" : "Reenviar el recibo por email")}</Button>}
             <section>
               <h3 className="mb-3 font-medium">{t("items")}</h3>
               <div className="divide-y divide-neutral-100">

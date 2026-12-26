@@ -31,6 +31,7 @@ export type AdminOrder = {
   reference: string;
   status: OrderStatus;
   buyerName: string;
+  buyerEmail: string;
   buyerPhone: string;
   address: Record<string, unknown>;
   currency: string;
@@ -44,8 +45,9 @@ export type AdminOrder = {
   isDemo: boolean;
 };
 
-type OrderRow = Omit<AdminOrder, "address" | "subtotal" | "discount" | "shipping" | "total" | "createdAt" | "updatedAt" | "lines" | "buyerName" | "buyerPhone" | "isDemo"> & {
+type OrderRow = Omit<AdminOrder, "address" | "subtotal" | "discount" | "shipping" | "total" | "createdAt" | "updatedAt" | "lines" | "buyerName" | "buyerEmail" | "buyerPhone" | "isDemo"> & {
   buyer_name: string;
+  buyer_email: string | null;
   buyer_phone: string;
   shipping_address: Record<string, unknown>;
   subtotal_cents: number;
@@ -74,7 +76,7 @@ type OrderLineRow = {
 
 export async function loadAdminOrders(): Promise<AdminOrder[]> {
   const rows = await restRequest<OrderRow[]>(
-    "siggil_orders?select=id,reference,status,buyer_name,buyer_phone,shipping_address,currency,subtotal_cents,discount_cents,shipping_cents,total_cents,created_at,updated_at,is_demo&order=created_at.desc&limit=500",
+    "siggil_orders?select=id,reference,status,buyer_name,buyer_email,buyer_phone,shipping_address,currency,subtotal_cents,discount_cents,shipping_cents,total_cents,created_at,updated_at,is_demo&order=created_at.desc&limit=500",
   );
   if (!rows.length) return [];
 
@@ -106,6 +108,7 @@ export async function loadAdminOrders(): Promise<AdminOrder[]> {
     reference: row.reference,
     status: row.status,
     buyerName: row.buyer_name,
+    buyerEmail: row.buyer_email || "",
     buyerPhone: row.buyer_phone,
     address: row.shipping_address || {},
     currency: row.currency,

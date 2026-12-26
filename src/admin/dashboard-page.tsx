@@ -14,6 +14,7 @@ export function DashboardPage({ products, orders, ordersAvailable }: { products:
   const [days, setDays] = useState(7);
   const [visits, setVisits] = useState<number | null>(null);
   const [visitError, setVisitError] = useState(false);
+  const realOrders = useMemo(() => orders.filter((order) => !order.isDemo), [orders]);
   useEffect(() => {
     let active = true;
     const since = new Date();
@@ -32,18 +33,18 @@ export function DashboardPage({ products, orders, ordersAvailable }: { products:
       date.setDate(today.getDate() - days + 1 + index);
       const next = new Date(date);
       next.setDate(date.getDate() + 1);
-      const paid = orders.filter((order) => completedPaymentStatuses.has(order.status) && +new Date(order.createdAt) >= +date && +new Date(order.createdAt) < +next);
+      const paid = realOrders.filter((order) => completedPaymentStatuses.has(order.status) && +new Date(order.createdAt) >= +date && +new Date(order.createdAt) < +next);
       return {
         date: date.toLocaleDateString(locale === "fr" ? "fr-FR" : "es-ES", { day: "numeric", month: "short" }),
         sales: paid.reduce((sum, order) => sum + order.total, 0) / 100,
       };
     });
-  }, [days, locale, orders]);
+  }, [days, locale, realOrders]);
   const paidTotal = data.reduce((sum, item) => sum + item.sales * 100, 0);
   const stats = [
     [t("products"), products.filter((product) => product.active).length, Package],
-    [t("orders"), ordersAvailable ? orders.length : "—", ShoppingCart],
-    [t("delivered"), ordersAvailable ? orders.filter((order) => order.status === "delivered").length : "—", CheckCircle],
+    [t("orders"), ordersAvailable ? realOrders.length : "-", ShoppingCart],
+    [t("delivered"), ordersAvailable ? realOrders.filter((order) => order.status === "delivered").length : "-", CheckCircle],
     [t("lowStock"), products.flatMap((product) => product.variants).filter((variant) => variant.qty <= variant.threshold).length, Warning],
     [locale === "fr" ? "Visites · 30 j" : "Visitas · 30 d", visits === null ? visitError ? "—" : "…" : visits, Eye],
   ] as const;
@@ -51,7 +52,7 @@ export function DashboardPage({ products, orders, ordersAvailable }: { products:
 
   const top = useMemo(() => {
     const quantities = new Map<string, number>();
-    for (const order of orders) {
+    for (const order of realOrders) {
       if (!completedPaymentStatuses.has(order.status)) continue;
       for (const line of order.lines) quantities.set(line.sku, (quantities.get(line.sku) || 0) + line.quantity);
     }
@@ -59,11 +60,11 @@ export function DashboardPage({ products, orders, ordersAvailable }: { products:
       product,
       count: product.variants.reduce((sum, variant) => sum + (quantities.get(variant.id) || 0), 0),
     })).sort((a, b) => b.count - a.count).slice(0, 4);
-  }, [orders, products]);
+  }, [products, realOrders]);
 
   return (
     <div className="space-y-7">
-      {demoOrders > 0 && <p className="rounded-xl border border-neutral-200 bg-white px-4 py-3 text-xs leading-5 text-neutral-600">{locale === "fr" ? `${demoOrders} commandes de démonstration alimentent les graphiques et les reçus. Elles portent l'étiquette « Démo » et sont séparables des opérations réelles.` : `${demoOrders} pedidos de demostración alimentan los gráficos y recibos. Llevan la etiqueta « Demo » y se pueden separar de las operaciones reales.`}</p>}
+      {demoOrders > 0 && <p className="rounded-xl border border-neutral-200 bg-white px-4 py-3 text-xs leading-5 text-neutral-600">{locale === "fr" ? `${demoOrders} commandes de démonstration sont exclues des chiffres de vente réels.` : `${demoOrders} pedidos de demostración están excluidos de las cifras de ventas reales.`}</p>}
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
         {stats.map(([label, value, Icon]) => (
           <div key={label} className="flex items-center gap-2.5 rounded-2xl bg-[#f7f7f8] p-3 md:gap-4 md:p-5">
