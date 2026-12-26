@@ -10,6 +10,7 @@ const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as
   | string
   | undefined;
 const sessionKey = "siggil.auth.session.v1";
+const callbackErrorKey = "siggil.auth.callback.error.v1";
 const requestTimeoutMs = 15_000;
 
 export const supabaseConfigured = Boolean(baseUrl && publishableKey);
@@ -123,7 +124,7 @@ export async function signIn(email: string, password: string) {
 
 export async function signUp(email: string, password: string) {
   const { baseUrl: base, publishableKey: key } = requireConfig();
-  const redirect = encodeURIComponent(window.location.origin);
+  const redirect = encodeURIComponent(siteOrigin());
   const response = await fetchWithTimeout(`${base}/auth/v1/signup?redirect_to=${redirect}`, {
     method: "POST",
     headers: { apikey: key, "content-type": "application/json" },
@@ -137,6 +138,67 @@ export async function signUp(email: string, password: string) {
     return { verifiedImmediately: true };
   }
   return { verifiedImmediately: false };
+}
+
+export async function invokeFunction<T>(name: string, body: unknown): Promise<T> {
+  const { baseUrl: base, publishableKey: key } = requireConfig();
+  const session = await getSession();
+  const headers = new Headers({ apikey: key, authorization: `Bearer ${session?.access_token || key}`, "content-type": "application/json" });
+  return parseResponse<T>(await fetchWithTimeout(`${base}/functions/v1/${name}`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+  }));
+}
+
+function siteOrigin() {
+  const configured = (import.meta.env.VITE_SITE_URL as string | undefined)?.trim();
+  if (configured) return new URL(configured).origin;
+  if (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")
+    return window.location.origin;
+  return "https://siggilshop.vercel.app";
+}
+
+export function hasAuthCallbackFragment() {
+  const fragment = window.location.hash.slice(1).replace(/^\/+/, "");
+  const params = new URLSearchParams(fragment);
+  return params.has("access_token") || params.has("error") || params.has("error_code");
+}
+
+export async function consumeAuthCallback() {
+  const fragment = window.location.hash.slice(1).replace(/^\/+/, "");
+  const params = new URLSearchParams(fragment);
+  const error = params.get("error_description") || params.get("error") || params.get("error_code");
+  if (error) {
+    sessionStorage.setItem(callbackErrorKey, error.replaceAll("+", " "));
+    history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/`);
+    return;
+  }
+
+  const accessToken = params.get("access_token");
+  const refreshToken = params.get("refresh_token");
+  if (!accessToken || !refreshToken) return;
+
+  const { baseUrl: base, publishableKey: key } = requireConfig();
+  const response = await fetchWithTimeout(`${base}/auth/v1/user`, {
+    headers: { apikey: key, authorization: `Bearer ${accessToken}` },
+  });
+  const user = await parseResponse<SupabaseUser>(response);
+  const expiresIn = Number(params.get("expires_in") || 3600);
+  const session: SupabaseSession = {
+    access_token: accessToken,
+    refresh_token: refreshToken,
+    expires_at: Number(params.get("expires_at")) || Math.floor(Date.now() / 1000) + expiresIn,
+    user,
+  };
+  writeSession(session);
+  history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/${"sgl7f3c9a2d"}`);
+}
+
+export function takeAuthCallbackError() {
+  const value = sessionStorage.getItem(callbackErrorKey) || "";
+  sessionStorage.removeItem(callbackErrorKey);
+  return value;
 }
 
 export async function signOut() {
