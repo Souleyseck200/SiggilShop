@@ -9,11 +9,12 @@ import { AdminRoutes } from "./routes/admin-routes";
 import { loadAdminCatalog, loadPublicCatalog } from "./catalog";
 import type { PublicCatalog } from "./catalog";
 import { persistCatalog } from "./catalog-admin";
-import { loadPopularProducts, recordProductView, recordSiteVisit } from "./lib/analytics";
+import { loadPopularProducts, recordProductClick, recordProductView, recordSiteVisit } from "./lib/analytics";
 import { LocaleProvider, LocaleSwitch, useLocale } from "./i18n";
 import { go, copy, privateAdminRoute } from "./lib/navigation";
 import { HomeView, ExploreView, ProductView, Cart, Checkout, FavoritesView, CustomerOrdersView, TrackingUnavailableView, PaymentReturnView, ShippingConditionsView, PrivacyView, ReturnsView } from "./views";
 import { SiteFooter } from "./components/site-footer";
+import { consumeAuthCallback, hasAuthCallbackFragment } from "./lib/supabase";
 export { go, copy } from "./lib/navigation";
 import "./base.css";
 const storage = "siggil-storefront-v1";
@@ -24,6 +25,12 @@ const read = (): State => {
   } catch {
     return { ...seed };
   }
+};
+const readDirectCheckoutItems = (): Item[] | null => {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem("siggil.checkout.items") || "null");
+    return Array.isArray(saved) ? saved as Item[] : null;
+  } catch { return null; }
 };
 const routeNow = () => {
   const hash = location.hash.slice(1);
@@ -48,12 +55,19 @@ function App() {
     [fly, send] = useState<{ src: string; x: number; y: number } | null>(null);
   const { locale, t } = useLocale();
   const [catalogError, setCatalogError] = useState("");
+  const [authCallbackPending, setAuthCallbackPending] = useState(hasAuthCallbackFragment);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [popularSlugs, setPopularSlugs] = useState<string[]>([]);
   const replaceCatalog = useCallback((catalog: PublicCatalog) => {
     set((current) => ({ ...current, cats: catalog.categories, categoryMeta: catalog.categoryMeta, products: catalog.products, heroSlides: catalog.heroSlides, fee: catalog.fee, limit: catalog.freeShippingFrom, storefrontLayout: catalog.storefrontLayout, storefrontFeaturedProduct: catalog.storefrontFeaturedProduct, heroTransition: catalog.heroTransition, heroAutoplaySeconds: catalog.heroAutoplaySeconds }));
   }, []);
   const [screen, id] = route;
+  useEffect(() => {
+    if (!authCallbackPending) return;
+    void consumeAuthCallback().catch(() => {
+      history.replaceState(null, "", `${window.location.pathname}${window.location.search}#/${privateAdminRoute}`);
+    }).finally(() => setAuthCallbackPending(false));
+  }, [authCallbackPending]);
   useEffect(() => {
     if (screen === privateAdminRoute) return;
     const path = screen ? `/${[screen, id].filter(Boolean).join("/")}` : "/";
@@ -62,7 +76,16 @@ function App() {
   useEffect(() => {
     if (screen === "producto" && id && db.consent === true) void recordProductView(id);
   }, [screen, id, db.consent]);
-  const [direct, quick] = useState<Item[] | null>(null);
+  const [direct, quick] = useState<Item[] | null>(readDirectCheckoutItems);
+  const completeCheckout = useCallback(() => {
+    sessionStorage.removeItem("siggil.last.order.access");
+    sessionStorage.removeItem("siggil.checkout.items");
+    quick(null);
+    set((current) => {
+      localStorage.setItem(storage, JSON.stringify({ bag: [], favs: current.favs, consent: current.consent }));
+      return { ...current, bag: [] };
+    });
+  }, []);
   const [q, search] = useState(""),
     [cat, category] = useState(""),
     [size, filter] = useState(""),
@@ -240,6 +263,7 @@ function App() {
     setTimeout(() => send(null), 780);
   }
   function open(p: Product) {
+    if (db.consent === true) void recordProductClick(p.id);
     go("producto/" + p.id);
   }
   const navs = [
@@ -455,7 +479,7 @@ function App() {
       />
     );
   else if (screen === "gracias")
-    body = <PaymentReturnView />;
+    body = <PaymentReturnView onPaid={completeCheckout} />;
   else if (screen === privateAdminRoute) body = <AdminRoutes {...ctx} path={route.slice(1).join("/") || "overview/dashboard"} />;
   else if (screen === "livraison") body = <><ShippingConditionsView />{foot}</>;
   else if (screen === "confidentialite") body = <><PrivacyView consent={db.consent} onConsent={(value) => save({ ...db, consent: value })} />{foot}</>;
@@ -472,7 +496,9 @@ function App() {
       </div>
     );
   const catalogDependent = ["", "explorar", "producto", "favoritos", "bolsa", "pago"].includes(screen);
-  const displayedBody = catalogLoading && catalogDependent
+  const displayedBody = authCallbackPending
+    ? <CatalogSkeleton label={locale === "fr" ? "Confirmation du compte…" : "Confirmando la cuenta…"} />
+    : catalogLoading && catalogDependent
     ? <CatalogSkeleton label={t("loading")} />
     : body;
   return (
